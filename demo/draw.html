@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- Google tag -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-N74TLXNN"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draw a picture as a maze · Looped Weight-Space Programming</title>
+<meta name="description" content="Draw anything. The page hides it in a maze whose only way out traces your drawing, and the maze transformer Claude wrote finds it in your browser.">
+<link rel="canonical" href="https://mbzuai-oryx.github.io/LoopedWSP/demo/draw.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Draw a picture as a maze · Looped Weight-Space Programming">
+<meta property="og:description" content="Hide a drawing in a maze, send it to someone, and watch the transformer Claude wrote find it in the browser, with its real weights and no training.">
+<meta property="og:url" content="https://mbzuai-oryx.github.io/LoopedWSP/demo/draw.html">
+<meta property="og:image" content="https://mbzuai-oryx.github.io/LoopedWSP/figures/social.png?v=3">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Draw a picture as a maze · Looped Weight-Space Programming">
+<meta name="twitter:description" content="Hide a drawing in a maze, send it to someone, and watch the transformer Claude wrote find it in the browser, with its real weights and no training.">
+<meta name="twitter:image" content="https://mbzuai-oryx.github.io/LoopedWSP/figures/social.png?v=3">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="icon" href="../favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400&display=swap" rel="stylesheet">
+<style>
+  :root { --fg: #1d1d1f; --muted: #5f6368; --faint: #969aa0; --line: #d7d9dd; --soft: #f6f6f7; --accent: #154677; --gold: #e0a100;
+          --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; --serif: "Source Serif 4", Georgia, serif; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: #fff; color: var(--fg); font: 17px/1.6 var(--serif); }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 16px 56px; }
+  a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 3px; }
+  a:hover { text-decoration-color: var(--fg); }
+  .top { font: 500 0.82rem/1.5 var(--sans); padding: 18px 0 0; }
+  .mark { width: 1.35em; height: 1.35em; vertical-align: -0.38em; margin-right: 0.55em; }
+  .kicker { font: 600 0.72rem/1 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 28px 0 10px; }
+  h1 { font: 700 1.9rem/1.15 var(--sans); letter-spacing: -0.02em; margin: 0 0 12px; }
+  p { margin: 0 0 14px; }
+  .lede { color: #3c4043; }
+  .panel { border: 1px solid var(--line); margin: 20px 0 0; }
+  .ptitle { font: 600 0.72rem/1 var(--sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 14px 16px 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; padding: 12px 16px 14px; border-bottom: 1px solid var(--line); font-family: var(--sans); }
+  .controls label { display: grid; gap: 4px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .controls .row { display: flex; gap: 6px; }
+  select, button, input[type=text] { font: 500 0.92rem/1 var(--sans); color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 0; padding: 8px 10px; }
+  input[type=text] { width: 140px; font-weight: 500; }
+  select { padding-right: 26px; }
+  button { cursor: pointer; white-space: nowrap; }
+  button.on { background: var(--soft); border-color: var(--fg); }
+  button.go { background: var(--fg); color: #fff; border-color: var(--fg); min-width: 92px; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .board { padding: 16px; display: flex; justify-content: center; }
+  canvas { display: block; width: 100%; max-width: 640px; height: auto; image-rendering: pixelated; }
+  #pad { cursor: crosshair; touch-action: none; border: 1px solid var(--line); }
+  .hint { font: 0.8rem/1.5 var(--sans); color: var(--muted); padding: 0 16px 14px; text-align: center; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 0 16px 12px; font: 0.8rem/1.4 var(--sans); color: var(--muted); justify-content: center; }
+  .legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 7px; vertical-align: -1px; background: var(--sw); }
+  .stats { display: grid; grid-template-columns: repeat(2, 1fr); border-top: 1px solid var(--line); font-family: var(--sans); }
+  .stat { padding: 10px 16px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .stat:nth-child(2n) { border-right: 0; }
+  .stat .k { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .stat .v { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+  .status { padding: 12px 16px; font: 500 0.92rem/1.5 var(--sans); min-height: 46px; }
+  .status.done { color: var(--accent); font-weight: 600; }
+  .note { font: 0.8rem/1.5 var(--sans); color: var(--muted); margin: 8px 0 0; }
+  h2 { font: 700 1.15rem/1.3 var(--sans); margin: 36px 0 10px; }
+  ol { padding-left: 1.2em; }
+  li { margin: 0 0 6px; }
+  .hidden { display: none !important; }
+  .shared { background: var(--soft); border-bottom: 1px solid var(--line); padding: 12px 16px; font: 500 0.92rem/1.5 var(--sans); }
+  @media (min-width: 640px) {
+    h1 { font-size: 2.3rem; }
+    .stats { grid-template-columns: repeat(4, 1fr); }
+    .stat:nth-child(2n) { border-right: 1px solid var(--line); }
+    .stat:nth-child(4n) { border-right: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><a href="../index.html">← Looped Weight-Space Programming</a> · <a href="maze.html">Maze demo</a> · <a href="index.html">Tower of Hanoi demo</a></div>
+  <div class="kicker"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" fill="#154677"/><path d="M19 13h10v28h16v10H19z" fill="#fff"/></svg>Looped weight-space programming · demo</div>
+  <h1>Draw a picture as a maze</h1>
+  <p class="lede">Draw anything. This page hides your drawing in a maze, and the only way from the start to the goal traces it. Then the maze transformer from the paper looks for the way out, in your browser, with its weights unchanged. It has <span id="w-total">19,936</span> weights, and only <span id="w-nonzero">922</span> of them aren't zero. Nobody trained it, and it has never seen a drawing.</p>
+
+  <div class="panel" id="draw-panel">
+    <div class="ptitle">1 · Your drawing</div>
+    <div class="controls">
+      <label>Maze size
+        <select id="size">
+          <option value="63">63 × 63</option>
+          <option value="95">95 × 95</option>
+          <option value="127" selected>127 × 127</option>
+        </select>
+      </label>
+      <label>Brush
+        <span class="row"><button type="button" id="pen" class="on">Draw</button><button type="button" id="eraser">Erase</button></span>
+      </label>
+      <label>Start from
+        <select id="preset">
+          <option value="">Pick a picture…</option>
+          <option value="heart">A heart</option>
+          <option value="star">A star</option>
+          <option value="smile">A smiley</option>
+          <option value="house">A house</option>
+          <option value="cat">A cat</option>
+        </select>
+      </label>
+      <label>Or a word
+        <span class="row"><input type="text" id="word" maxlength="16" placeholder="hello"><button type="button" id="word-go">Use</button></span>
+      </label>
+      <label>Or a photo
+        <span class="row"><button type="button" id="upload-btn">Upload…</button><input type="file" id="upload" accept="image/*" class="hidden"></span>
+      </label>
+      <div class="btns">
+        <button type="button" id="clear">Clear</button>
+        <button type="button" class="go" id="make">Make the maze</button>
+      </div>
+    </div>
+    <div class="board"><canvas id="pad" width="620" height="620" aria-label="Drawing grid. Drag to draw."></canvas></div>
+    <div class="hint">Drag to draw on the grid. Every square you fill becomes part of the way out. Pieces that don't touch get joined by short bridges.</div>
+  </div>
+
+  <div class="panel hidden" id="maze-panel">
+    <div class="shared hidden" id="shared-note">Someone hid a picture in this maze. Press Run to let the transformer find the way out.</div>
+    <div class="ptitle">2 · The maze</div>
+    <div class="controls">
+      <label>Speed
+        <select id="speed">
+          <option value="120">Slow</option>
+          <option value="600" selected>Normal</option>
+          <option value="0">As fast as it runs</option>
+        </select>
+      </label>
+      <div class="btns">
+        <button type="button" id="again">Another maze, same picture</button>
+        <button type="button" id="copy">Copy link</button>
+        <button type="button" id="save">Save image</button>
+        <button type="button" id="edit">Edit the drawing</button>
+        <button type="button" class="go" id="run">Run</button>
+        <button type="button" id="pause" disabled>Pause</button>
+      </div>
+    </div>
+    <div class="board"><canvas id="maze" width="1016" height="1016" aria-label="The maze, colored by the transformer's state after each loop."></canvas></div>
+    <div class="legend"><span style="--sw:#2e7d32">start</span><span style="--sw:#c62828">goal</span><span style="--sw:#dbe6f1">knows its distance from the goal</span><span style="--sw:#e0a100">the way out the transformer writes</span><span style="--sw:#34383f">wall</span></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Loop</div><div class="v" id="s-loop">0</div></div>
+      <div class="stat"><div class="k">Cells marked</div><div class="v" id="s-path">0</div></div>
+      <div class="stat"><div class="k">Matches the hidden path</div><div class="v" id="s-match">–</div></div>
+      <div class="stat"><div class="k">Transformer time</div><div class="v" id="s-time">0.0 <small>s</small></div></div>
+    </div>
+    <div class="status" id="status">Press Run.</div>
+  </div>
+
+  <h2>How the picture gets into the maze</h2>
+  <ol>
+    <li>Each square of the drawing grid covers 2 × 2 crossings of the maze. If the drawing comes in several pieces, the page joins them with the shortest bridges, so it becomes one shape.</li>
+    <li>The page picks a random tree that connects every square of the shape, then walks once around that tree. The walk passes every crossing of the shape exactly once, and it becomes the way out. The start and the goal end up side by side, with a wall between them.</li>
+    <li>The rest of the maze grows out of that path, one corridor at a time, and a new corridor never connects two places that are already connected. So the maze has no loops, and the path you drew is the only way from the start to the goal. The page checks this with a plain search before it shows the maze.</li>
+  </ol>
+  <h2>What the transformer does</h2>
+  <p>Each cell of the maze becomes one token, made of its row, its column, and what is there (wall, open, start or goal). In every loop the same transformer block runs over all the cells, and each cell reads its four neighbors. First the distance from the goal spreads out, one step per loop, through every corridor of the maze. Once it reaches the start, the way out grows from the start, one cell per loop, each time to the neighbor one step closer to the goal. The transformer knows nothing about drawings. It only finds the shortest way out, and here the shortest way out is your picture.</p>
+  <p>To run a 127 × 127 maze in a second or two, the page uses the same two shortcuts as <a href="https://github.com/mbzuai-oryx/LoopedWSP/blob/main/weights/run_grid.py">weights/run_grid.py</a>, and neither changes the answer. Each cell attends only to the cells within two rows and two columns of it, because every head scores the other cells at least 400 lower, which gives them an attention weight below e<sup>−400</sup>. A cell is computed again only if something in that 5 × 5 square changed in the loop before, since otherwise its inputs and its output stay the same. The page stops when a loop changes nothing. We checked that this runner gives the same grid as <code>run_grid.py</code>, character by character, on drawn mazes, and that it solves the first 50 Maze-Hard test mazes exactly as the dataset does.</p>
+  <p class="note">Inspired by <a href="https://github.com/mbzuai-oryx/LoopedWSP/issues/6">Channel −1</a>, who hid a word in a maze for the same transformer (<a href="https://channelminusone.github.io/maze/">their page</a>). The transformer and its weights are in <a href="https://github.com/mbzuai-oryx/LoopedWSP/tree/main/weights">weights/</a> and on <a href="https://huggingface.co/ahmedheakl/LoopedWSP">Hugging Face</a>, and the paper is <a href="https://arxiv.org/abs/2612.41432">arXiv:2612.41432</a>.</p>
+</div>
+
+<script src="maze_model.js"></script>
+<script src="draw_core.js"></script>
+<script>
+(function () {
+  const D = window.DrawMaze, net = D.loadNet(window.MAZE_MODEL), cs = net.cfg.charset;
+  const PATH = cs.indexOf("o"), WAVE = net.cfg.view.wave_dims;
+  const el = (id) => document.getElementById(id), fmt = (x) => x.toLocaleString("en-US");
+  el("w-total").textContent = fmt(net.total); el("w-nonzero").textContent = fmt(net.nonzero);
+
+  // ---------------------------------------------------------------- the drawing grid
+  let side = +el("size").value, C = D.drawingSide(side), ink = new Uint8Array(C * C), erase = false;
+  const pad = el("pad"), px = pad.getContext("2d");
+  function drawPad() {
+    const W = pad.width, cell = W / C;
+    px.fillStyle = "#fff"; px.fillRect(0, 0, W, W);
+    px.fillStyle = "#e0a100";
+    for (let i = 0; i < C * C; i++) if (ink[i]) px.fillRect((i % C) * cell, Math.floor(i / C) * cell, cell, cell);
+    px.strokeStyle = "#eceef1"; px.lineWidth = 1;
+    for (let k = 0; k <= C; k++) {
+      const t = Math.round(k * cell) + 0.5;
+      px.beginPath(); px.moveTo(t, 0); px.lineTo(t, W); px.moveTo(0, t); px.lineTo(W, t); px.stroke();
+    }
+  }
+  function cellAt(ev) {
+    const r = pad.getBoundingClientRect();
+    const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+    if (x < 0 || y < 0 || x >= 1 || y >= 1) return -1;
+    return Math.floor(y * C) * C + Math.floor(x * C);
+  }
+  let down = false, last = -1;
+  function paint(i) {
+    if (i < 0) return;
+    if (last >= 0 && last !== i) {                 // fill the squares between two pointer events
+      const r0 = Math.floor(last / C), c0 = last % C, r1 = Math.floor(i / C), c1 = i % C;
+      const steps = Math.max(Math.abs(r1 - r0), Math.abs(c1 - c0));
+      for (let s = 1; s < steps; s++) ink[Math.round(r0 + (r1 - r0) * s / steps) * C + Math.round(c0 + (c1 - c0) * s / steps)] = erase ? 0 : 1;
+    }
+    ink[i] = erase ? 0 : 1; last = i; drawPad();
+  }
+  pad.addEventListener("pointerdown", (e) => { down = true; last = -1; pad.setPointerCapture(e.pointerId); paint(cellAt(e)); });
+  pad.addEventListener("pointermove", (e) => { if (down) paint(cellAt(e)); });
+  pad.addEventListener("pointerup", () => { down = false; last = -1; });
+  pad.addEventListener("pointercancel", () => { down = false; last = -1; });
+  el("pen").addEventListener("click", () => { erase = false; el("pen").classList.add("on"); el("eraser").classList.remove("on"); });
+  el("eraser").addEventListener("click", () => { erase = true; el("eraser").classList.add("on"); el("pen").classList.remove("on"); });
+  el("clear").addEventListener("click", () => { ink.fill(0); drawPad(); });
+  el("size").addEventListener("change", () => {            // keep the drawing, at the new grid size
+    const old = ink, oC = C;
+    side = +el("size").value; C = D.drawingSide(side); ink = new Uint8Array(C * C);
+    for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) ink[r * C + c] = old[Math.floor((r + 0.5) * oC / C) * oC + Math.floor((c + 0.5) * oC / C)];
+    drawPad();
+  });
+
+  // pictures, words and photos become squares by drawing them large and keeping the squares that are mostly ink
+  function fromCanvas(paintFn, keep) {
+    const S = 16, cv = document.createElement("canvas"); cv.width = cv.height = C * S;
+    const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+    paintFn(g, C * S);
+    const d = g.getImageData(0, 0, cv.width, cv.height).data, out = new Uint8Array(C * C);
+    for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) {
+      let dark = 0;
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const p = ((r * S + y) * C * S + c * S + x) * 4; if (d[p] < 128) dark++; }
+      out[r * C + c] = dark / (S * S) >= keep ? 1 : 0;
+    }
+    return out;
+  }
+  const presets = {
+    heart(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.beginPath();
+      for (let t = 0; t <= Math.PI * 2 + 0.01; t += 0.02) { const x = 16 * Math.pow(Math.sin(t), 3), y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+        const X = W / 2 + x * W / 38, Y = W * 0.47 - y * W / 38; t === 0 ? g.moveTo(X, Y) : g.lineTo(X, Y); } g.stroke(); },
+    star(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.lineJoin = "round"; g.beginPath();
+      for (let k = 0; k <= 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = (k % 2 ? 0.19 : 0.44) * W; g.lineTo(W / 2 + rr * Math.cos(a), W * 0.53 + rr * Math.sin(a)); } g.stroke(); },
+    smile(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.fillStyle = "#000";
+      g.beginPath(); g.arc(W / 2, W / 2, W * 0.42, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(W / 2, W / 2, W * 0.25, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+      for (const x of [0.36, 0.64]) { g.beginPath(); g.arc(W * x, W * 0.38, W * 0.05, 0, Math.PI * 2); g.fill(); } },
+    house(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.lineJoin = "round";
+      g.strokeRect(W * 0.2, W * 0.45, W * 0.6, W * 0.45);
+      g.beginPath(); g.moveTo(W * 0.12, W * 0.5); g.lineTo(W * 0.5, W * 0.1); g.lineTo(W * 0.88, W * 0.5); g.stroke();
+      g.strokeRect(W * 0.43, W * 0.66, W * 0.14, W * 0.24); g.strokeRect(W * 0.27, W * 0.53, W * 0.11, W * 0.1); g.strokeRect(W * 0.62, W * 0.53, W * 0.11, W * 0.1); },
+    cat(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.fillStyle = "#000"; g.lineJoin = "round";
+      g.beginPath(); g.moveTo(W * 0.2, W * 0.42); g.lineTo(W * 0.24, W * 0.12); g.lineTo(W * 0.4, W * 0.3); g.lineTo(W * 0.6, W * 0.3); g.lineTo(W * 0.76, W * 0.12); g.lineTo(W * 0.8, W * 0.42);
+      g.bezierCurveTo(W * 0.92, W * 0.9, W * 0.08, W * 0.9, W * 0.2, W * 0.42); g.stroke();
+      for (const x of [0.38, 0.62]) { g.beginPath(); g.arc(W * x, W * 0.5, W * 0.045, 0, Math.PI * 2); g.fill(); }
+      g.beginPath(); g.moveTo(W * 0.5, W * 0.6); g.lineTo(W * 0.5, W * 0.66); g.moveTo(W * 0.42, W * 0.7); g.quadraticCurveTo(W * 0.5, W * 0.76, W * 0.58, W * 0.7); g.stroke(); },
+  };
+  el("preset").addEventListener("change", () => { const p = presets[el("preset").value]; if (p) { ink = fromCanvas(p, 0.35); drawPad(); } el("preset").value = ""; });
+  // words use a small pixel font, so each letter stays readable on the drawing grid
+  const FONT = {
+    A: "111|101|111|101|101", B: "110|101|111|101|110", C: "111|100|100|100|111", D: "110|101|101|101|110", E: "111|100|111|100|111",
+    F: "111|100|111|100|100", G: "111|100|101|101|111", H: "101|101|111|101|101", I: "111|010|010|010|111", J: "001|001|001|101|111",
+    K: "101|101|110|101|101", L: "100|100|100|100|111", M: "10001|11011|10101|10001|10001", N: "1001|1101|1011|1001|1001",
+    O: "111|101|101|101|111", P: "111|101|111|100|100", Q: "111|101|101|111|001", R: "111|101|110|101|101", S: "111|100|111|001|111",
+    T: "111|010|010|010|010", U: "101|101|101|101|111", V: "101|101|101|101|010", W: "10001|10001|10101|11011|10001", X: "101|101|010|101|101",
+    Y: "101|101|111|010|010", Z: "111|001|010|100|111", "0": "111|101|101|101|111", "1": "110|010|010|010|111", "2": "111|001|111|100|111",
+    "3": "111|001|111|001|111", "4": "101|101|111|001|001", "5": "111|100|111|001|111", "6": "111|100|111|101|111", "7": "111|001|001|001|001",
+    "8": "111|101|111|101|111", "9": "111|101|111|001|111", "!": "1|1|1|0|1", "?": "111|001|011|000|010", "-": "000|000|111|000|000",
+    "+": "000|010|111|010|000", "<": "001|010|100|010|001", ">": "100|010|001|010|100", "#": "101|111|101|111|101",
+  };
+  function lineBits(text) {                       // rows of 0/1 for one line of text, letters 1 square apart
+    const rows = [[], [], [], [], []];
+    [...text].forEach((ch, k) => {
+      const g = ch === " " ? "00|00|00|00|00" : FONT[ch]; if (!g) return;
+      if (rows[0].length) rows.forEach(r => r.push(0));
+      g.split("|").forEach((r, y) => rows[y].push(...[...r].map(Number)));
+    });
+    return rows;
+  }
+  function useWord() {
+    const w = el("word").value.trim().toUpperCase().replace(/\s+/g, " "); if (!w) return;
+    const room = C - 2;
+    // try 1 to 4 lines and keep the layout with the thickest letters; letters need strokes 2 squares thick to read well
+    const splits = (n) => {
+      const words = w.split(" ");
+      if (words.length === n) return words;
+      const out = [], per = Math.ceil(w.replace(/ /g, "").length / n); let cur = "";
+      for (const ch of w.replace(/ /g, "")) { cur += ch; if (cur.length === per) { out.push(cur); cur = ""; } }
+      if (cur) out.push(cur);
+      return out;
+    };
+    let best = null;
+    for (let n = 1; n <= 4; n++) {
+      const lines = splits(n), blocks = lines.map(lineBits);
+      const W = Math.max(...blocks.map(r => r[0].length)), Hh = blocks.length * 6 - 1;
+      const k = Math.floor(Math.min(room / W, room / Hh));
+      if (!best || k > best.k) best = { k, blocks, Hh };
+    }
+    if (best.k < 2) { alertless("Too long for this maze size. Try a shorter word or a bigger maze."); return; }
+    const { k, blocks, Hh } = best;
+    ink = new Uint8Array(C * C);
+    const top = Math.floor((C - Hh * k) / 2);
+    blocks.forEach((rows, b) => {
+      const left = Math.floor((C - rows[0].length * k) / 2);
+      rows.forEach((r, y) => r.forEach((v, x) => {
+        if (!v) return;
+        for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) ink[(top + (b * 6 + y) * k + dy) * C + left + x * k + dx] = 1;
+      }));
+    });
+    drawPad();
+  }
+  el("word-go").addEventListener("click", useWord);
+  el("word").addEventListener("keydown", (e) => { if (e.key === "Enter") useWord(); });
+  el("upload-btn").addEventListener("click", () => el("upload").click());
+  el("upload").addEventListener("change", () => {
+    const f = el("upload").files[0]; if (!f) return;
+    const img = new Image();
+    img.onload = () => {
+      ink = fromCanvas((g, W) => {
+        const s = Math.min(W / img.width, W / img.height), w = img.width * s, h = img.height * s;
+        g.drawImage(img, (W - w) / 2, (W - h) / 2, w, h);
+        const id = g.getImageData(0, 0, W, W), p = id.data, hist = new Float64Array(256);
+        for (let k = 0; k < p.length; k += 4) { const y = Math.round(0.299 * p[k] + 0.587 * p[k + 1] + 0.114 * p[k + 2]); p[k] = y; hist[y]++; }
+        let tot = p.length / 4, sum = 0, sumB = 0, wB = 0, best = 0, th = 128;      // Otsu's threshold
+        for (let t = 0; t < 256; t++) sum += t * hist[t];
+        for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sumB += t * hist[t];
+          const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
+        let darkN = 0; for (let k = 0; k < p.length; k += 4) if (p[k] < th) darkN++;
+        const inv = darkN > tot / 2;                                                  // ink is the smaller part
+        for (let k = 0; k < p.length; k += 4) { const isInk = (p[k] < th) !== inv; p[k] = p[k + 1] = p[k + 2] = isInk ? 0 : 255; p[k + 3] = 255; }
+        g.putImageData(id, 0, 0);
+      }, 0.5);
+      URL.revokeObjectURL(img.src); drawPad();
+    };
+    img.src = URL.createObjectURL(f); el("upload").value = "";
+  });
+
+  // ---------------------------------------------------------------- links: size, seed and the drawing in the address
+  const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), ch => ch.charCodeAt(0));
+  function linkFor() {
+    const bytes = new Uint8Array(Math.ceil(C * C / 8));
+    for (let i = 0; i < C * C; i++) if (ink[i]) bytes[i >> 3] |= 1 << (i & 7);
+    return `${location.origin}${location.pathname}#n=${side}&s=${seed}&d=${b64(bytes)}`;
+  }
+  function readLink() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const n = +h.get("n"), s = +h.get("s"), d = h.get("d");
+    if (![63, 95, 127].includes(n) || !d) return false;
+    try {
+      const bytes = unb64(d); side = n; C = D.drawingSide(side); ink = new Uint8Array(C * C);
+      for (let i = 0; i < C * C; i++) ink[i] = (bytes[i >> 3] >> (i & 7)) & 1;
+    } catch (e) { return false; }
+    el("size").value = String(side); seed = s >>> 0 || 1;
+    return ink.some(x => x);
+  }
+
+  // ---------------------------------------------------------------- the maze and the transformer
+  const mz = el("maze"), mx = mz.getContext("2d");
+  const small = document.createElement("canvas"), sx = small.getContext("2d");
+  let seed = 1, sharedMode = false, M = null, R = null, reach = null, running = false, tSpent = 0, hiddenPath = null, reveal = false;
+  const WALL = [52, 56, 63], OPEN = [255, 255, 255], OLD = [219, 230, 241], NEW = [122, 160, 199], GOLD = [224, 161, 0], START = [46, 125, 50], GOAL = [198, 40, 40], FADED = [236, 237, 239];
+  function drawMaze() {
+    if (!M) return;
+    const n = M.side, img = sx.createImageData(n, n), p = img.data, L = R ? R.loops : 0;
+    for (let i = 0; i < n * n; i++) {
+      let col, ch = M.text[i];
+      if (ch === "S") col = START; else if (ch === "G") col = GOAL;
+      else if (ch === "#") col = reveal ? FADED : WALL;
+      else if (R && R.out[i] === PATH) col = GOLD;
+      else if (!reveal && reach && reach[i] >= 0) { const a = Math.min(1, (L - reach[i]) / 12); col = NEW.map((x, k) => x + (OLD[k] - x) * a); }
+      else col = OPEN;
+      p[i * 4] = col[0]; p[i * 4 + 1] = col[1]; p[i * 4 + 2] = col[2]; p[i * 4 + 3] = 255;
+    }
+    sx.putImageData(img, 0, 0);
+    mx.imageSmoothingEnabled = false; mx.drawImage(small, 0, 0, mz.width, mz.height);
+  }
+  function newMaze() {
+    const made = D.makeMaze(ink, side, seed);
+    if (!made) return false;
+    const check = D.solveBySearch(made.text, side);
+    if (check.loops !== 0 || check.path.length !== made.path.length || check.path.some((x, i) => x !== made.path[i])) throw new Error("maze check failed");
+    M = made; hiddenPath = new Set(made.path.slice(1, -1));
+    const k = Math.max(1, Math.floor(1024 / side)); mz.width = mz.height = side * k; small.width = small.height = side;
+    R = null; reach = null; running = false; tSpent = 0; reveal = false;
+    el("s-loop").textContent = "0"; el("s-path").textContent = "0"; el("s-match").textContent = "–"; el("s-time").innerHTML = "0.0 <small>s</small>";
+    el("status").className = "status";
+    el("status").textContent = `A ${side} × ${side} maze with one way from the start to the goal, ${fmt(made.path.length - 1)} steps long. Press Run.`;
+    el("run").textContent = "Run"; el("pause").disabled = true;
+    drawMaze();
+    return true;
+  }
+  function show() {
+    el("s-loop").textContent = fmt(R.loops);
+    let k = 0; for (let i = 0; i < R.n; i++) if (R.out[i] === PATH) k++;
+    el("s-path").textContent = fmt(k);
+    el("s-time").innerHTML = `${(tSpent / 1000).toFixed(1)} <small>s</small>`;
+  }
+  function step() {
+    const t0 = performance.now();
+    const nc = R.step();
+    for (let u = 0; u < nc; u++) { const i = R.lastChanged[u]; if (reach[i] < 0 && WAVE.some(c => R.H[i * net.d + c] > 0.5)) reach[i] = R.loops; }
+    tSpent += performance.now() - t0;
+  }
+  function finish() {
+    running = false; show();
+    const marked = []; for (let i = 0; i < R.n; i++) if (R.out[i] === PATH) marked.push(i);
+    const ok = marked.length === hiddenPath.size && marked.every(i => hiddenPath.has(i));
+    el("s-match").textContent = ok ? "Yes" : "No";
+    el("status").className = "status" + (ok ? " done" : "");
+    el("status").textContent = ok
+      ? `Found it. After ${fmt(R.loops)} loops the transformer's state stopped changing, and it marked ${fmt(marked.length)} cells, exactly the hidden path. Press Run again to watch it once more.`
+      : `The transformer marked ${fmt(marked.length)} cells, and they differ from the hidden path.`;
+    reveal = ok; drawMaze();
+    el("run").textContent = "Run again"; el("pause").disabled = true;
+  }
+  let lastT = 0, carry = 0;
+  function frame(now) {
+    if (!running) return;
+    const speed = +el("speed").value;
+    let queue = 1;
+    if (speed > 0) { carry += Math.min(0.1, (now - (lastT || now)) / 1000) * speed; queue = Math.floor(carry); carry -= queue; }
+    lastT = now;
+    const start = performance.now();
+    while (speed === 0 ? performance.now() - start < 14 : queue-- > 0) { if (R.done) break; step(); }
+    drawMaze(); show();
+    if (R.done) { finish(); return; }
+    requestAnimationFrame(frame);
+  }
+  el("run").addEventListener("click", () => {
+    R = D.FastRun(net, M.text, M.side); reach = new Int32Array(R.n).fill(-1); tSpent = 0; reveal = false;
+    for (let i = 0; i < R.n; i++) if (WAVE.some(c => R.H[i * net.d + c] > 0.5)) reach[i] = 0;
+    el("s-match").textContent = "–"; el("status").className = "status"; el("status").textContent = "Running…";
+    running = true; lastT = 0; carry = 0; el("run").textContent = "Restart"; el("pause").disabled = false; el("pause").textContent = "Pause";
+    el("shared-note").classList.add("hidden");
+    requestAnimationFrame(frame);
+  });
+  el("pause").addEventListener("click", () => {
+    if (!R || R.done) return;
+    running = !running; el("pause").textContent = running ? "Pause" : "Resume"; el("status").textContent = running ? "Running…" : "Paused.";
+    if (running) { lastT = 0; requestAnimationFrame(frame); }
+  });
+  el("make").addEventListener("click", () => {
+    seed = 1 + Math.floor(Math.random() * 2147483646);
+    if (!newMaze()) { alertless("Draw something first."); return; }
+    el("maze-panel").classList.remove("hidden"); el("shared-note").classList.add("hidden");
+    history.replaceState(null, "", location.pathname);
+    el("maze-panel").scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  el("again").addEventListener("click", () => { seed = 1 + Math.floor(Math.random() * 2147483646); newMaze(); });
+  el("edit").addEventListener("click", () => {
+    running = false;
+    if (sharedMode) { sharedMode = false; ink.fill(0); el("edit").textContent = "Edit the drawing"; }   // don't show the hidden picture
+    el("draw-panel").classList.remove("hidden"); drawPad(); el("draw-panel").scrollIntoView({ behavior: "smooth", block: "start" }); });
+  el("copy").addEventListener("click", async () => {
+    const url = linkFor();
+    try { await navigator.clipboard.writeText(url); el("copy").textContent = "Link copied"; }
+    catch (e) { history.replaceState(null, "", url); el("copy").textContent = "Link is in the address bar"; }
+    setTimeout(() => { el("copy").textContent = "Copy link"; }, 2200);
+  });
+  el("save").addEventListener("click", () => {
+    const a = document.createElement("a"); a.download = `maze_${side}.png`; a.href = mz.toDataURL("image/png"); a.click();
+  });
+  function alertless(msg) { const h = document.querySelector("#draw-panel .hint"), old = h.textContent; h.textContent = msg; h.style.color = "#c62828"; setTimeout(() => { h.textContent = old; h.style.color = ""; }, 2500); }
+
+  // ---------------------------------------------------------------- start
+  if (readLink()) {                       // a shared maze: show the maze, keep the drawing hidden
+    el("draw-panel").classList.add("hidden"); sharedMode = true; el("edit").textContent = "Draw your own";
+    newMaze(); el("maze-panel").classList.remove("hidden"); el("shared-note").classList.remove("hidden");
+  } else {
+    ink = fromCanvas(presets.heart, 0.35);
+  }
+  drawPad();
+})();
+</script>
+</body>
+</html>
