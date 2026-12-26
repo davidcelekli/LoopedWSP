@@ -93,7 +93,8 @@
 
     // 3. one loop through every node of the shape: each drawing cell is a ring of its 4 nodes, and each tree edge
     //    joins two rings into one. A ring that ends up with every node on it is a single closed path.
-    const key = (a, b) => (a < b ? a * 65536 + b : b * 65536 + a);
+    const KB = 4194304;                      // node ids stay below 2^22 for mazes up to 4095 x 4095
+    const key = (a, b) => (a < b ? a * KB + b : b * KB + a);
     const node = (r, c) => r * m + c;
     const edges = new Set();
     for (const i of shape) {
@@ -114,7 +115,7 @@
     }
     const adj = new Map();
     for (const e of edges) {
-      const a = Math.floor(e / 65536), b = e % 65536;
+      const a = Math.floor(e / KB), b = e % KB;
       if (!adj.has(a)) adj.set(a, []); if (!adj.has(b)) adj.set(b, []);
       adj.get(a).push(b); adj.get(b).push(a);
     }
