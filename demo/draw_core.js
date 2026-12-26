@@ -1,6 +1,6 @@
 // Draw a picture as a maze. Two parts, both independent of the page:
 //   1. makeMaze: turns a drawing (a grid of inked cells) into a maze whose only way from S to G traces the drawing.
-//   2. FastRun: runs the maze transformer (weights in maze_model.js) on any maze up to 127 x 127, with the same
+//   2. FastRun: runs the maze transformer (weights in maze_model.js) on a maze of any size, with the same
 //      shortcuts as weights/run_grid.py, which leave the answer unchanged:
 //      - each cell attends only to the cells within 2 rows and 2 columns of it. Every head scores a cell by
 //        -100 x its squared distance to one neighbor of the query, so a cell outside that square gets an attention
@@ -28,7 +28,7 @@
   }
 
   // ------------------------------------------------------------------ the maze
-  // side: odd, at most 127. Open cells sit at odd rows and columns ("nodes"); the cells between two nodes are walls
+  // side: odd. Open cells sit at odd rows and columns ("nodes"); the cells between two nodes are walls
   // unless the maze opens them. Every 2 x 2 block of nodes forms one cell of the drawing grid, so the drawing grid
   // has C = floor((side - 1) / 4) cells per side.
   function drawingSide(side) { return Math.floor((side - 1) / 4); }
@@ -187,13 +187,31 @@
   }
   function rowTimes(x, xo, W, out, oo) { for (let j = 0; j < W.v.length; j++) out[oo + W.c[j]] += x[xo + W.r[j]] * W.v[j]; }
 
-  function loadNet(net) {
-    const L = net.layers[0];
-    const N = {
-      cfg: net.config, d: net.config.d_model, emb: net.embed.map(dense),
-      heads: L.heads.map(h => ({ Wq: sparse(h.Wq), Wk: sparse(h.Wk), Wv: sparse(h.Wv), Wo: sparse(h.Wo), dk: h.Wq.shape[1], dv: h.Wv.shape[1] })),
-      W1: sparse(L.W1), b1: dense(L.b1), W2: sparse(L.W2), b2: dense(L.b2), W_out: sparse(net.W_out), b_out: dense(net.b_out),
+  // maxSide: the largest maze side to read. The position tables were written for sides up to 128. Above that, they are
+  // extended by the formula that wrote them (the row table holds r and r^2, the column table c and c^2), as in the
+  // paper's 100,000 x 100,000 run. The block itself is unchanged.
+  function loadNet(net, maxSide) {
+    const L = net.layers[0], d = net.config.d_model;
+    const emb = net.embed.map(dense);
+    maxSide = Math.max(maxSide || 128, 128);
+    const ext = (t, a, b) => {
+      const o = new Float64Array(maxSide * d);
+      for (let r = 0; r < maxSide; r++) { o[r * d + a] = r; o[r * d + b] = r * r; }
+      for (let i = 0; i < t.length; i++) if (t[i] !== o[i]) throw new Error("position table is not the expected formula");
+      return o;
     };
+    emb[0] = ext(emb[0], 1, 3); emb[1] = ext(emb[1], 2, 3);
+    const heads = L.heads.map(h => {
+      const Wq = sparse(h.Wq), Wk = sparse(h.Wk), Wv = sparse(h.Wv), Wo = sparse(h.Wo);
+      const qk = [...new Set(Wq.c)].filter(c => Wk.c.includes(c)).sort((x, y) => x - y);   // q.k sums only these columns
+      const vc = [...new Set(Wv.c)].sort((x, y) => x - y);
+      const keep = (W, cols) => { const m = new Map(cols.map((c, k) => [c, k])), j = [...W.c.keys()].filter(t => m.has(W.c[t]));
+        return { cols: cols.length, r: Int32Array.from(j, t => W.r[t]), c: Int32Array.from(j, t => m.get(W.c[t])), v: Float64Array.from(j, t => W.v[t]) }; };
+      const om = new Map(vc.map((c, k) => [c, k])), oj = [...Wo.r.keys()].filter(t => om.has(Wo.r[t]));
+      return { Wq: keep(Wq, qk), Wk: keep(Wk, qk), Wv: keep(Wv, vc), nq: qk.length, nv: vc.length, scale: Math.sqrt(h.Wq.shape[1]),
+               Wo: { r: Int32Array.from(oj, t => om.get(Wo.r[t])), c: Int32Array.from(oj, t => Wo.c[t]), v: Float64Array.from(oj, t => Wo.v[t]) } };
+    });
+    const N = { cfg: net.config, d, emb, heads, maxSide, W1: sparse(L.W1), b1: dense(L.b1), W2: sparse(L.W2), b2: dense(L.b2), W_out: sparse(net.W_out), b_out: dense(net.b_out) };
     const all = [...net.embed, net.W_out, net.b_out, ...net.layers.flatMap(l => [...l.heads.flatMap(h => [h.Wq, h.Wk, h.Wv, h.Wo]), l.W1, l.b1, l.W2, l.b2])];
     N.total = all.reduce((s, t) => s + t.shape.reduce((x, y) => x * y, 1), 0);
     N.nonzero = all.reduce((s, t) => s + t.idx.length, 0);
@@ -202,27 +220,19 @@
   }
 
   function FastRun(N, text, side) {
-    const n = side * side, d = N.d, cs = N.cfg.charset;
-    const H = new Float64Array(n * d), Hn = new Float64Array(n * d);
+    if (side > N.maxSide) throw new Error("maze bigger than the position tables");
+    const n = side * side, d = N.d, cs = N.cfg.charset, nh = N.heads.length;
+    const H = new Float64Array(n * d);
     for (let i = 0; i < n; i++) {
       const r = (i / side) | 0, c = i % side, ch = cs.indexOf(text[i]);
       for (let k = 0; k < d; k++) H[i * d + k] = N.emb[0][r * d + k] + N.emb[1][c * d + k] + N.emb[2][ch * d + k];
     }
-    const win = new Int32Array(n * 25).fill(-1);
-    for (let i = 0; i < n; i++) {
-      const r = (i / side) | 0, c = i % side; let k = 0;
-      for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++, k++) {
-        const rr = r + dr, cc = c + dc;
-        if (rr >= 0 && rr < side && cc >= 0 && cc < side) win[i * 25 + k] = rr * side + cc;
-      }
-    }
-    const nh = N.heads.length;
-    const Q = N.heads.map(h => new Float64Array(n * h.dk)), K = N.heads.map(h => new Float64Array(n * h.dk)), V = N.heads.map(h => new Float64Array(n * h.dv));
+    const Q = N.heads.map(h => new Float64Array(n * h.nq)), K = N.heads.map(h => new Float64Array(n * h.nq)), V = N.heads.map(h => new Float64Array(n * h.nv));
     const qkv = (i) => {
       for (let t = 0; t < nh; t++) {
         const h = N.heads[t];
-        Q[t].fill(0, i * h.dk, (i + 1) * h.dk); K[t].fill(0, i * h.dk, (i + 1) * h.dk); V[t].fill(0, i * h.dv, (i + 1) * h.dv);
-        rowTimes(H, i * d, h.Wq, Q[t], i * h.dk); rowTimes(H, i * d, h.Wk, K[t], i * h.dk); rowTimes(H, i * d, h.Wv, V[t], i * h.dv);
+        Q[t].fill(0, i * h.nq, (i + 1) * h.nq); K[t].fill(0, i * h.nq, (i + 1) * h.nq); V[t].fill(0, i * h.nv, (i + 1) * h.nv);
+        rowTimes(H, i * d, h.Wq, Q[t], i * h.nq); rowTimes(H, i * d, h.Wk, K[t], i * h.nq); rowTimes(H, i * d, h.Wv, V[t], i * h.nv);
       }
     };
     for (let i = 0; i < n; i++) qkv(i);
@@ -235,54 +245,58 @@
     };
     for (let i = 0; i < n; i++) readCell(i);
 
-    let active = Int32Array.from({ length: n }, (_, i) => i), nActive = n;
-    const stamp = new Int32Array(n), changed = new Int32Array(n);
-    const h2 = new Float64Array(d), a = new Float64Array(N.hidden), sc = new Float64Array(25), o = new Float64Array(64);
+    let active = Int32Array.from({ length: n }, (_, i) => i), nActive = n, Hn = new Float64Array(1024 * d);
+    const stamp = new Int32Array(n), changed = new Int32Array(n), cpos = new Int32Array(n);
+    const h2 = new Float64Array(d), a = new Float64Array(N.hidden), sc = new Float64Array(25), nb = new Int32Array(25), o = new Float64Array(64);
     const self = { side, n, H, out, loops: 0, done: false, work: 0, lastChanged: null, nChanged: 0 };
 
     self.step = function () {
       if (self.done) return 0;
+      if (Hn.length < nActive * d) Hn = new Float64Array(Math.max(nActive, 2 * Hn.length / d) * d);
       let nc = 0;
       for (let u = 0; u < nActive; u++) {
-        const i = active[u];
+        const i = active[u], r = (i / side) | 0, c = i % side;
+        let nn = 0;
+        for (let dr = -2; dr <= 2; dr++) { const rr = r + dr; if (rr < 0 || rr >= side) continue;
+          for (let dc = -2; dc <= 2; dc++) { const cc = c + dc; if (cc >= 0 && cc < side) nb[nn++] = rr * side + cc; } }
         for (let k = 0; k < d; k++) h2[k] = H[i * d + k];
         for (let t = 0; t < nh; t++) {
-          const h = N.heads[t], dk = h.dk, dv = h.dv, Qt = Q[t], Kt = K[t], Vt = V[t], scale = Math.sqrt(dk);
+          const h = N.heads[t], nq = h.nq, nv = h.nv, Qt = Q[t], Kt = K[t], Vt = V[t];
           let mx = -Infinity;
-          for (let k = 0; k < 25; k++) {
-            const j = win[i * 25 + k];
-            if (j < 0) { sc[k] = -Infinity; continue; }
-            let x = 0; for (let e = 0; e < dk; e++) x += Qt[i * dk + e] * Kt[j * dk + e];
-            x /= scale; sc[k] = x; if (x > mx) mx = x;
+          for (let k = 0; k < nn; k++) {
+            const j = nb[k];
+            let x = 0; for (let e = 0; e < nq; e++) x += Qt[i * nq + e] * Kt[j * nq + e];
+            x /= h.scale; sc[k] = x; if (x > mx) mx = x;
           }
           let sum = 0;
-          for (let k = 0; k < 25; k++) { const e = sc[k] === -Infinity ? 0 : Math.exp(sc[k] - mx); sc[k] = e; sum += e; }
-          o.fill(0, 0, dv);
-          for (let k = 0; k < 25; k++) {
+          for (let k = 0; k < nn; k++) { const e = Math.exp(sc[k] - mx); sc[k] = e; sum += e; }
+          o.fill(0, 0, nv);
+          for (let k = 0; k < nn; k++) {
             if (sc[k] === 0) continue;
-            const p = sc[k] / sum, j = win[i * 25 + k];
-            for (let e = 0; e < dv; e++) o[e] += p * Vt[j * dv + e];
+            const p = sc[k] / sum, j = nb[k];
+            for (let e = 0; e < nv; e++) o[e] += p * Vt[j * nv + e];
           }
-          rowTimes(o, 0, h.Wo, h2, 0);
+          const Wo = h.Wo; for (let q = 0; q < Wo.v.length; q++) h2[Wo.c[q]] += o[Wo.r[q]] * Wo.v[q];
         }
         a.fill(0); rowTimes(h2, 0, N.W1, a, 0);
         for (let x = 0; x < a.length; x++) a[x] = Math.max(a[x] + N.b1[x], 0);
         rowTimes(a, 0, N.W2, h2, 0);
         for (let k = 0; k < d; k++) h2[k] += N.b2[k];
         let diff = false;
-        for (let k = 0; k < d; k++) { Hn[i * d + k] = h2[k]; if (h2[k] !== H[i * d + k]) diff = true; }
-        if (diff) changed[nc++] = i;
+        for (let k = 0; k < d; k++) { Hn[u * d + k] = h2[k]; if (h2[k] !== H[i * d + k]) diff = true; }
+        if (diff) { cpos[nc] = u; changed[nc++] = i; }
       }
       self.work += nActive;
-      for (let u = 0; u < nc; u++) { const i = changed[u]; for (let k = 0; k < d; k++) H[i * d + k] = Hn[i * d + k]; }
-      for (let u = 0; u < nc; u++) { qkv(changed[u]); readCell(changed[u]); }
+      for (let q = 0; q < nc; q++) { const i = changed[q], u = cpos[q]; for (let k = 0; k < d; k++) H[i * d + k] = Hn[u * d + k]; }
+      for (let q = 0; q < nc; q++) { qkv(changed[q]); readCell(changed[q]); }
       self.loops++;
       self.lastChanged = changed.subarray(0, nc); self.nChanged = nc;
       if (nc === 0) { self.done = true; self.loops--; return 0; }   // this loop changed nothing: the state is fixed
       const mark = self.loops + 1; nActive = 0;
-      for (let u = 0; u < nc; u++) {
-        const i = changed[u];
-        for (let k = 0; k < 25; k++) { const j = win[i * 25 + k]; if (j >= 0 && stamp[j] !== mark) { stamp[j] = mark; active[nActive++] = j; } }
+      for (let q = 0; q < nc; q++) {
+        const i = changed[q], r = (i / side) | 0, c = i % side;
+        for (let rr = Math.max(0, r - 2); rr <= Math.min(side - 1, r + 2); rr++)
+          for (let cc = Math.max(0, c - 2); cc <= Math.min(side - 1, c + 2); cc++) { const j = rr * side + cc; if (stamp[j] !== mark) { stamp[j] = mark; active[nActive++] = j; } }
       }
       return nc;
     };

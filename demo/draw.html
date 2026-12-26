@@ -101,11 +101,14 @@
         <select id="size">
           <option value="63">63 × 63</option>
           <option value="95">95 × 95</option>
-          <option value="127" selected>127 × 127</option>
+          <option value="127">127 × 127</option>
+          <option value="255" selected>255 × 255</option>
+          <option value="511">511 × 511</option>
         </select>
       </label>
       <label>Brush
-        <span class="row"><button type="button" id="pen" class="on">Draw</button><button type="button" id="eraser">Erase</button></span>
+        <span class="row"><button type="button" id="pen" class="on">Draw</button><button type="button" id="eraser">Erase</button>
+          <select id="brush" aria-label="Brush size"><option value="1">Fine</option><option value="2" selected>Medium</option><option value="4">Thick</option></select></span>
       </label>
       <label>Start from
         <select id="preset">
@@ -123,13 +126,19 @@
       <label>Or a photo
         <span class="row"><button type="button" id="upload-btn">Upload…</button><input type="file" id="upload" accept="image/*" class="hidden"></span>
       </label>
+      <label class="photo-only hidden">Photo as
+        <select id="style"><option value="lines">Lines</option><option value="dark">Dark areas</option></select>
+      </label>
+      <label class="photo-only hidden">Ink
+        <input type="range" id="level" min="-40" max="40" value="0" style="width:120px">
+      </label>
       <div class="btns">
         <button type="button" id="clear">Clear</button>
         <button type="button" class="go" id="make">Make the maze</button>
       </div>
     </div>
     <div class="board"><canvas id="pad" width="620" height="620" aria-label="Drawing grid. Drag to draw."></canvas></div>
-    <div class="hint">Drag to draw on the grid. Every square you fill becomes part of the way out. Pieces that don't touch get joined by short bridges.</div>
+    <div class="hint">Drag to draw on the grid. Every square you fill becomes part of the way out. Pieces that don't touch get joined by short bridges. Bigger mazes give a finer grid.</div>
   </div>
 
   <div class="panel hidden" id="maze-panel">
@@ -138,8 +147,8 @@
     <div class="controls">
       <label>Speed
         <select id="speed">
-          <option value="120">Slow</option>
-          <option value="600" selected>Normal</option>
+          <option value="0.2">Slow</option>
+          <option value="1" selected>Normal</option>
           <option value="0">As fast as it runs</option>
         </select>
       </label>
@@ -171,7 +180,8 @@
   </ol>
   <h2>What the transformer does</h2>
   <p>Each cell of the maze becomes one token, made of its row, its column, and what is there (wall, open, start or goal). In every loop the same transformer block runs over all the cells, and each cell reads its four neighbors. First the distance from the goal spreads out, one step per loop, through every corridor of the maze. Once it reaches the start, the way out grows from the start, one cell per loop, each time to the neighbor one step closer to the goal. The transformer knows nothing about drawings. It only finds the shortest way out, and here the shortest way out is your picture.</p>
-  <p>To run a 127 × 127 maze in a second or two, the page uses the same two shortcuts as <a href="https://github.com/mbzuai-oryx/LoopedWSP/blob/main/weights/run_grid.py">weights/run_grid.py</a>, and neither changes the answer. Each cell attends only to the cells within two rows and two columns of it, because every head scores the other cells at least 400 lower, which gives them an attention weight below e<sup>−400</sup>. A cell is computed again only if something in that 5 × 5 square changed in the loop before, since otherwise its inputs and its output stay the same. The page stops when a loop changes nothing. We checked that this runner gives the same grid as <code>run_grid.py</code>, character by character, on drawn mazes, and that it solves the first 50 Maze-Hard test mazes exactly as the dataset does.</p>
+  <p>The transformer's position tables were written for mazes up to 128 × 128. For the bigger sizes, the page extends them by the same formula that wrote them (the row table holds each row number and its square, and the column table the same for columns), as the paper does for its 100,000 × 100,000 maze. The transformer block itself stays exactly the same.</p>
+  <p>To run a big maze in a few seconds, the page uses the same two shortcuts as <a href="https://github.com/mbzuai-oryx/LoopedWSP/blob/main/weights/run_grid.py">weights/run_grid.py</a>, and neither changes the answer. Each cell attends only to the cells within two rows and two columns of it, because every head scores the other cells at least 400 lower, which gives them an attention weight below e<sup>−400</sup>. A cell is computed again only if something in that 5 × 5 square changed in the loop before, since otherwise its inputs and its output stay the same. The page stops when a loop changes nothing. We checked that this runner gives the same grid as <code>run_grid.py</code>, character by character, on drawn mazes, and that it solves the first 50 Maze-Hard test mazes exactly as the dataset does.</p>
   <p class="note">Inspired by <a href="https://github.com/mbzuai-oryx/LoopedWSP/issues/6">Channel −1</a>, who hid a word in a maze for the same transformer (<a href="https://channelminusone.github.io/maze/">their page</a>). The transformer and its weights are in <a href="https://github.com/mbzuai-oryx/LoopedWSP/tree/main/weights">weights/</a> and on <a href="https://huggingface.co/ahmedheakl/LoopedWSP">Hugging Face</a>, and the paper is <a href="https://arxiv.org/abs/2612.41432">arXiv:2612.41432</a>.</p>
 </div>
 
@@ -179,13 +189,13 @@
 <script src="draw_core.js"></script>
 <script>
 (function () {
-  const D = window.DrawMaze, net = D.loadNet(window.MAZE_MODEL), cs = net.cfg.charset;
+  const D = window.DrawMaze, net = D.loadNet(window.MAZE_MODEL, 512), cs = net.cfg.charset;
   const PATH = cs.indexOf("o"), WAVE = net.cfg.view.wave_dims;
   const el = (id) => document.getElementById(id), fmt = (x) => x.toLocaleString("en-US");
   el("w-total").textContent = fmt(net.total); el("w-nonzero").textContent = fmt(net.nonzero);
 
   // ---------------------------------------------------------------- the drawing grid
-  let side = +el("size").value, C = D.drawingSide(side), ink = new Uint8Array(C * C), erase = false;
+  let side = +el("size").value, C = D.drawingSide(side), ink = new Uint8Array(C * C), erase = false, photo = null;
   const pad = el("pad"), px = pad.getContext("2d");
   function drawPad() {
     const W = pad.width, cell = W / C;
@@ -193,7 +203,7 @@
     px.fillStyle = "#e0a100";
     for (let i = 0; i < C * C; i++) if (ink[i]) px.fillRect((i % C) * cell, Math.floor(i / C) * cell, cell, cell);
     px.strokeStyle = "#eceef1"; px.lineWidth = 1;
-    for (let k = 0; k <= C; k++) {
+    if (C <= 64) for (let k = 0; k <= C; k++) {
       const t = Math.round(k * cell) + 0.5;
       px.beginPath(); px.moveTo(t, 0); px.lineTo(t, W); px.moveTo(0, t); px.lineTo(W, t); px.stroke();
     }
@@ -210,9 +220,13 @@
     if (last >= 0 && last !== i) {                 // fill the squares between two pointer events
       const r0 = Math.floor(last / C), c0 = last % C, r1 = Math.floor(i / C), c1 = i % C;
       const steps = Math.max(Math.abs(r1 - r0), Math.abs(c1 - c0));
-      for (let s = 1; s < steps; s++) ink[Math.round(r0 + (r1 - r0) * s / steps) * C + Math.round(c0 + (c1 - c0) * s / steps)] = erase ? 0 : 1;
+      const b = +el("brush").value * Math.max(1, Math.round(C / 31)), h = Math.floor((b - 1) / 2);
+      for (let s = 1; s < steps; s++) { const rr = Math.round(r0 + (r1 - r0) * s / steps), cc = Math.round(c0 + (c1 - c0) * s / steps);
+        for (let y = rr - h; y < rr - h + b; y++) for (let x = cc - h; x < cc - h + b; x++) if (y >= 0 && y < C && x >= 0 && x < C) ink[y * C + x] = erase ? 0 : 1; }
     }
-    ink[i] = erase ? 0 : 1; last = i; drawPad();
+    const b = +el("brush").value * Math.max(1, Math.round(C / 31)), r = Math.floor(i / C), c = i % C, h = Math.floor((b - 1) / 2);
+    for (let y = r - h; y < r - h + b; y++) for (let x = c - h; x < c - h + b; x++) if (y >= 0 && y < C && x >= 0 && x < C) ink[y * C + x] = erase ? 0 : 1;
+    last = i; drawPad();
   }
   pad.addEventListener("pointerdown", (e) => { down = true; last = -1; pad.setPointerCapture(e.pointerId); paint(cellAt(e)); });
   pad.addEventListener("pointermove", (e) => { if (down) paint(cellAt(e)); });
@@ -220,12 +234,12 @@
   pad.addEventListener("pointercancel", () => { down = false; last = -1; });
   el("pen").addEventListener("click", () => { erase = false; el("pen").classList.add("on"); el("eraser").classList.remove("on"); });
   el("eraser").addEventListener("click", () => { erase = true; el("eraser").classList.add("on"); el("pen").classList.remove("on"); });
-  el("clear").addEventListener("click", () => { ink.fill(0); drawPad(); });
+  el("clear").addEventListener("click", () => { ink.fill(0); setPhoto(null); drawPad(); });
   el("size").addEventListener("change", () => {            // keep the drawing, at the new grid size
     const old = ink, oC = C;
     side = +el("size").value; C = D.drawingSide(side); ink = new Uint8Array(C * C);
     for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) ink[r * C + c] = old[Math.floor((r + 0.5) * oC / C) * oC + Math.floor((c + 0.5) * oC / C)];
-    drawPad();
+    if (photo) photoInk(); else drawPad();
   });
 
   // pictures, words and photos become squares by drawing them large and keeping the squares that are mostly ink
@@ -242,26 +256,26 @@
     return out;
   }
   const presets = {
-    heart(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.beginPath();
+    heart(g, W) { g.lineWidth = Math.max(W / C * 1.2, W * 0.03); g.strokeStyle = "#000"; g.beginPath();
       for (let t = 0; t <= Math.PI * 2 + 0.01; t += 0.02) { const x = 16 * Math.pow(Math.sin(t), 3), y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
         const X = W / 2 + x * W / 38, Y = W * 0.47 - y * W / 38; t === 0 ? g.moveTo(X, Y) : g.lineTo(X, Y); } g.stroke(); },
-    star(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.lineJoin = "round"; g.beginPath();
+    star(g, W) { g.lineWidth = Math.max(W / C * 1.2, W * 0.03); g.strokeStyle = "#000"; g.lineJoin = "round"; g.beginPath();
       for (let k = 0; k <= 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = (k % 2 ? 0.19 : 0.44) * W; g.lineTo(W / 2 + rr * Math.cos(a), W * 0.53 + rr * Math.sin(a)); } g.stroke(); },
-    smile(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.fillStyle = "#000";
+    smile(g, W) { g.lineWidth = Math.max(W / C * 1.2, W * 0.03); g.strokeStyle = "#000"; g.fillStyle = "#000";
       g.beginPath(); g.arc(W / 2, W / 2, W * 0.42, 0, Math.PI * 2); g.stroke();
       g.beginPath(); g.arc(W / 2, W / 2, W * 0.25, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
       for (const x of [0.36, 0.64]) { g.beginPath(); g.arc(W * x, W * 0.38, W * 0.05, 0, Math.PI * 2); g.fill(); } },
-    house(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.lineJoin = "round";
+    house(g, W) { g.lineWidth = Math.max(W / C * 1.2, W * 0.03); g.strokeStyle = "#000"; g.lineJoin = "round";
       g.strokeRect(W * 0.2, W * 0.45, W * 0.6, W * 0.45);
       g.beginPath(); g.moveTo(W * 0.12, W * 0.5); g.lineTo(W * 0.5, W * 0.1); g.lineTo(W * 0.88, W * 0.5); g.stroke();
       g.strokeRect(W * 0.43, W * 0.66, W * 0.14, W * 0.24); g.strokeRect(W * 0.27, W * 0.53, W * 0.11, W * 0.1); g.strokeRect(W * 0.62, W * 0.53, W * 0.11, W * 0.1); },
-    cat(g, W) { g.lineWidth = W / C * 1.2; g.strokeStyle = "#000"; g.fillStyle = "#000"; g.lineJoin = "round";
+    cat(g, W) { g.lineWidth = Math.max(W / C * 1.2, W * 0.03); g.strokeStyle = "#000"; g.fillStyle = "#000"; g.lineJoin = "round";
       g.beginPath(); g.moveTo(W * 0.2, W * 0.42); g.lineTo(W * 0.24, W * 0.12); g.lineTo(W * 0.4, W * 0.3); g.lineTo(W * 0.6, W * 0.3); g.lineTo(W * 0.76, W * 0.12); g.lineTo(W * 0.8, W * 0.42);
       g.bezierCurveTo(W * 0.92, W * 0.9, W * 0.08, W * 0.9, W * 0.2, W * 0.42); g.stroke();
       for (const x of [0.38, 0.62]) { g.beginPath(); g.arc(W * x, W * 0.5, W * 0.045, 0, Math.PI * 2); g.fill(); }
       g.beginPath(); g.moveTo(W * 0.5, W * 0.6); g.lineTo(W * 0.5, W * 0.66); g.moveTo(W * 0.42, W * 0.7); g.quadraticCurveTo(W * 0.5, W * 0.76, W * 0.58, W * 0.7); g.stroke(); },
   };
-  el("preset").addEventListener("change", () => { const p = presets[el("preset").value]; if (p) { ink = fromCanvas(p, 0.35); drawPad(); } el("preset").value = ""; });
+  el("preset").addEventListener("change", () => { const p = presets[el("preset").value]; if (p) { setPhoto(null); ink = fromCanvas(p, 0.35); drawPad(); } el("preset").value = ""; });
   // words use a small pixel font, so each letter stays readable on the drawing grid
   const FONT = {
     A: "111|101|111|101|101", B: "110|101|111|101|110", C: "111|100|100|100|111", D: "110|101|101|101|110", E: "111|100|111|100|111",
@@ -284,6 +298,7 @@
     return rows;
   }
   function useWord() {
+    setPhoto(null);
     const w = el("word").value.trim().toUpperCase().replace(/\s+/g, " "); if (!w) return;
     const room = C - 2;
     // try 1 to 4 lines and keep the layout with the thickest letters; letters need strokes 2 squares thick to read well
@@ -318,28 +333,68 @@
   el("word-go").addEventListener("click", useWord);
   el("word").addEventListener("keydown", (e) => { if (e.key === "Enter") useWord(); });
   el("upload-btn").addEventListener("click", () => el("upload").click());
+  // photos: the picture is shrunk to the drawing grid. "Lines" keeps the squares that are darker than their
+  // surroundings (edges, eyes, outlines); "Dark areas" keeps the squares darker than a threshold (Otsu's).
+  function setPhoto(img) {
+    photo = img;
+    document.querySelectorAll(".photo-only").forEach(x => x.classList.toggle("hidden", !img));
+  }
+  function photoInk() {
+    const img = photo, S = el("style").value === "dark" ? 1 : 3, R = C * S;      // lines are found on a 3x finer grid
+    const cv = document.createElement("canvas"); cv.width = cv.height = R;
+    const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, R, R);
+    const sc = Math.min(R / img.width, R / img.height), w = img.width * sc, h = img.height * sc;
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(img, (R - w) / 2, (R - h) / 2, w, h);
+    const p = g.getImageData(0, 0, R, R).data, L = new Float64Array(R * R);
+    for (let i = 0; i < R * R; i++) L[i] = 0.299 * p[i * 4] + 0.587 * p[i * 4 + 1] + 0.114 * p[i * 4 + 2];
+    const level = +el("level").value;
+    ink = new Uint8Array(C * C);
+    if (el("style").value === "dark") {
+      const hist = new Float64Array(256); L.forEach(v => hist[Math.round(v)]++);
+      let sum = 0, sumB = 0, wB = 0, best = 0, th = 128;
+      for (let t = 0; t < 256; t++) sum += t * hist[t];
+      for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = R * R - wB; if (!wF) break; sumB += t * hist[t];
+        const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
+      th += level * 2;
+      for (let i = 0; i < C * C; i++) ink[i] = L[i] < th ? 1 : 0;
+    } else {
+      const rad = Math.max(1, Math.round(R / 64)), B = new Float64Array(R * R), T = new Float64Array(R * R);
+      for (let r = 0; r < R; r++) { let a = 0; const row = r * R;
+        for (let c = 0; c < R; c++) { a = 0; let k = 0; for (let x = Math.max(0, c - rad); x <= Math.min(R - 1, c + rad); x++) { a += L[row + x]; k++; } T[row + c] = a / k; } }
+      for (let c = 0; c < R; c++) for (let r = 0; r < R; r++) { let a = 0, k = 0; for (let y = Math.max(0, r - rad); y <= Math.min(R - 1, r + rad); y++) { a += T[y * R + c]; k++; } B[r * R + c] = a / k; }
+      const th = 6 - level / 5;
+      for (let r = 0; r < C; r++) for (let c = 0; c < C; c++) {
+        let k = 0;
+        for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = (r * S + y) * R + c * S + x; if (B[i] - L[i] > th || L[i] < 40 + level) k++; }
+        ink[r * C + c] = k * 3 >= S * S ? 1 : 0;
+      }
+    }
+    // drop specks: pieces smaller than a few squares would only add bridges
+    const minSize = Math.max(3, Math.round(C * C / 2500)), seen = new Uint8Array(C * C);
+    for (let s0 = 0; s0 < C * C; s0++) {
+      if (!ink[s0] || seen[s0]) continue;
+      const comp = [s0]; seen[s0] = 1;
+      for (let h = 0; h < comp.length; h++) {
+        const x = comp[h], r = (x / C) | 0, c = x % C;
+        for (const y of [r > 0 ? x - C : -1, r < C - 1 ? x + C : -1, c > 0 ? x - 1 : -1, c < C - 1 ? x + 1 : -1]) if (y >= 0 && ink[y] && !seen[y]) { seen[y] = 1; comp.push(y); }
+      }
+      if (comp.length < minSize) comp.forEach(x => { ink[x] = 0; });
+    }
+    drawPad();
+  }
+  function useImage(img, style) {
+    setPhoto(img); if (style) el("style").value = style; photoInk();
+  }
+  el("style").addEventListener("change", () => { if (photo) photoInk(); });
+  el("level").addEventListener("input", () => { if (photo) photoInk(); });
   el("upload").addEventListener("change", () => {
     const f = el("upload").files[0]; if (!f) return;
     const img = new Image();
-    img.onload = () => {
-      ink = fromCanvas((g, W) => {
-        const s = Math.min(W / img.width, W / img.height), w = img.width * s, h = img.height * s;
-        g.drawImage(img, (W - w) / 2, (W - h) / 2, w, h);
-        const id = g.getImageData(0, 0, W, W), p = id.data, hist = new Float64Array(256);
-        for (let k = 0; k < p.length; k += 4) { const y = Math.round(0.299 * p[k] + 0.587 * p[k + 1] + 0.114 * p[k + 2]); p[k] = y; hist[y]++; }
-        let tot = p.length / 4, sum = 0, sumB = 0, wB = 0, best = 0, th = 128;      // Otsu's threshold
-        for (let t = 0; t < 256; t++) sum += t * hist[t];
-        for (let t = 0; t < 256; t++) { wB += hist[t]; if (!wB) continue; const wF = tot - wB; if (!wF) break; sumB += t * hist[t];
-          const mB = sumB / wB, mF = (sum - sumB) / wF, v = wB * wF * (mB - mF) * (mB - mF); if (v > best) { best = v; th = t; } }
-        let darkN = 0; for (let k = 0; k < p.length; k += 4) if (p[k] < th) darkN++;
-        const inv = darkN > tot / 2;                                                  // ink is the smaller part
-        for (let k = 0; k < p.length; k += 4) { const isInk = (p[k] < th) !== inv; p[k] = p[k + 1] = p[k + 2] = isInk ? 0 : 255; p[k + 3] = 255; }
-        g.putImageData(id, 0, 0);
-      }, 0.5);
-      URL.revokeObjectURL(img.src); drawPad();
-    };
+    img.onload = () => { el("level").value = 0; useImage(img); };
     img.src = URL.createObjectURL(f); el("upload").value = "";
   });
+  window.DrawMazePage = { useImage };
 
   // ---------------------------------------------------------------- links: size, seed and the drawing in the address
   const b64 = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -352,7 +407,7 @@
   function readLink() {
     const h = new URLSearchParams(location.hash.slice(1));
     const n = +h.get("n"), s = +h.get("s"), d = h.get("d");
-    if (![63, 95, 127].includes(n) || !d) return false;
+    if (![63, 95, 127, 255, 511].includes(n) || !d) return false;
     try {
       const bytes = unb64(d); side = n; C = D.drawingSide(side); ink = new Uint8Array(C * C);
       for (let i = 0; i < C * C; i++) ink[i] = (bytes[i >> 3] >> (i & 7)) & 1;
@@ -423,7 +478,7 @@
   let lastT = 0, carry = 0;
   function frame(now) {
     if (!running) return;
-    const speed = +el("speed").value;
+    const speed = +el("speed").value * Math.max(600, (M.path.length * 2) / 12);   // Normal takes about 12 s on any size
     let queue = 1;
     if (speed > 0) { carry += Math.min(0.1, (now - (lastT || now)) / 1000) * speed; queue = Math.floor(carry); carry -= queue; }
     lastT = now;
@@ -468,6 +523,9 @@
     const a = document.createElement("a"); a.download = `maze_${side}.png`; a.href = mz.toDataURL("image/png"); a.click();
   });
   function alertless(msg) { const h = document.querySelector("#draw-panel .hint"), old = h.textContent; h.textContent = msg; h.style.color = "#c62828"; setTimeout(() => { h.textContent = old; h.style.color = ""; }, 2500); }
+
+  window.DrawMazePage.save = (name) => { const a = document.createElement("a"); a.download = name; a.href = mz.toDataURL("image/png"); a.click(); };
+  window.DrawMazePage.link = () => linkFor();
 
   // ---------------------------------------------------------------- start
   if (readLink()) {                       // a shared maze: show the maze, keep the drawing hidden
