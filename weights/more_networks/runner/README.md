@@ -45,6 +45,9 @@ logits = h W_out + b_out                   every position
 response = "".join(alphabet[argmax logits[i]] for i = 0 … n−1)     ties: lowest index
 ```
 
+Except on `torch32`, the loop ends early once a pass leaves the whole state unchanged. The block is a fixed function,
+so the remaining passes would change nothing and the answer is the one R passes give.
+
 The response is returned unchanged: nothing is added before, between or after the written strings.
 
 ## Backends
