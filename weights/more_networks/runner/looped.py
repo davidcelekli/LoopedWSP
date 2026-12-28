@@ -15,7 +15,7 @@ Readout "emit": the alphabet is a list of strings declared in network.json. At e
 string with the highest logit (ties: the lowest index); the empty string writes nothing. The response is the written
 strings in position order with nothing added between, before or after them, and it is returned unchanged.
 
-  python -I runner/looped.py <network_dir> <text_file> [--backend numpy|numpy32|torch32|torch64]
+  python -I runner/looped.py <network_dir> <text_file> [--backend numpy|numpy32|torch32|torch64] [--loops R]
 """
 import argparse
 import importlib.util
@@ -196,11 +196,12 @@ def emit(net, logits):
     return "".join(alphabet[i] for i in logits.argmax(axis=-1))
 
 
-def run(net, tokenize, text, backend="numpy"):
-    """text -> (response, info). Refuses a prompt whose counted FLOPs exceed the cap."""
+def run(net, tokenize, text, backend="numpy", R=None):
+    """text -> (response, info). R replaces the loop count of the config's rule. Refuses a prompt whose counted FLOPs
+    exceed the cap."""
     T = tokens(net, tokenize, text)
     n = len(T)
-    R = loops(net["cfg"]["loops"], n)
+    R = loops(net["cfg"]["loops"], n) if R is None else R
     fl = FL.count(net["cfg"], n, R)
     info = {"n_chars": len(text), "n_tokens": n, "R": R, "flops": fl, "backend": backend}
     if fl > FL.CAP:
@@ -217,10 +218,13 @@ def main():
     ap.add_argument("net_dir")
     ap.add_argument("text_file")
     ap.add_argument("--backend", default="numpy", choices=BACKENDS)
+    ap.add_argument("--loops", type=int, help="number of loops, in place of the rule in network.json")
     a = ap.parse_args()
+    if a.loops is not None and a.loops < 1:
+        ap.error("--loops must be at least 1")
     net = load(a.net_dir)
     text = open(a.text_file, encoding="utf-8", newline="").read()
-    resp, info = run(net, load_tokenizer(a.net_dir), text, a.backend)
+    resp, info = run(net, load_tokenizer(a.net_dir), text, a.backend, a.loops)
     print(json.dumps(info), file=sys.stderr)
     sys.stdout.write(resp)
 
