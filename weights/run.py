@@ -140,8 +140,13 @@ def forward(net, toks, p0, R, caches=None):
         h += net["emb"][f][T[:, f]]
     causal = net["cfg"]["mask"] == "causal"
     for t in range(R):
+        h0 = h
         for l, L in enumerate(net["layers"]):
             h = layer(L, h, caches[t][l] if caches else None, causal)
+        # The block is a fixed function, so once a loop changes nothing the rest change nothing either. With caches
+        # every loop must still run: later tokens read the keys and values of each one.
+        if not caches and np.array_equal(h, h0):
+            break
     rows = h if net["cfg"]["readout"] == "all" else h[-1:]
     return rows @ net["W_out"] + net["b_out"]
 
