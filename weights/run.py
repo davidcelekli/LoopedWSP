@@ -282,6 +282,25 @@ def truth(name, toks, io):
     return str(dist[b]) if b in dist else "unreachable"
 
 
+def truth_text(name, text):
+    """Independent answer for the two BIG-Bench Hard tasks Python can check, or None if the text is not in their form."""
+    if name == "boolean_expressions":
+        expr = re.fullmatch(r"\s*((?:True|False|and|or|not|[()]|\s)+?)\s+is\s*", text)
+        try:
+            return str(eval(expr[1], {"__builtins__": {}})) if expr else None     # only the words matched above
+        except (SyntaxError, TypeError, NameError):
+            return None
+    if name == "dyck_languages":
+        close, stack = {"(": ")", "[": "]", "{": "}", "<": ">"}, []
+        for ch in text.split("Input:")[-1].split():
+            if ch in close:
+                stack.append(close[ch])
+            elif not stack or stack.pop() != ch:
+                return None
+        return " ".join(reversed(stack))
+    return None
+
+
 def maze_check(q, out, n):
     """q, out: grids as n*n characters. (valid: the 'o' cells plus S and G form one simple S -> G path over open cells;
     shortest; equal to the shortest path that is smallest in move order D < L < R < U, the dataset's tie-break)."""
@@ -380,6 +399,10 @@ def main():
         how = {"parity": "counting the ones", "chains": "following the links", "graph": "BFS"}[name]
         t = truth(name, toks, io)
         print(f"check: {how} gives {t}; answer correct: {ans == t}")
+    t = truth_text(name, arg)
+    if t is not None:
+        how = {"boolean_expressions": "evaluating the expression", "dyck_languages": "matching the brackets"}[name]
+        print(f"check: {how} gives {t}; answer correct: {ans.strip() == t}")
 
 
 if __name__ == "__main__":
