@@ -307,7 +307,7 @@ def maze_check(q, out, n):
                 seen.add(x)
                 queue.append(x)
     valid = valid and seen == marked
-    return valid, valid and len(marked) - 1 == dist.get(s), "".join(best) == out
+    return valid, valid and len(marked) - 1 == dist.get(s), s in dist and "".join(best) == out
 
 
 def random_input(name, n):
