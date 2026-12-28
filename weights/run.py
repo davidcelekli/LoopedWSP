@@ -198,6 +198,8 @@ def prompt(name, io, arg):
         rows = arg.split("\n") if "\n" in arg else [arg[i:i + n] for i in range(0, n * n, n)]
         return [[r, c, io["charset"].index(ch)] for r, row in enumerate(rows) for c, ch in enumerate(row.ljust(n))]
     if name == "parity":  # BOS, then one token per bit
+        if set(arg.strip()) - {"0", "1"}:
+            raise ValueError("parity takes a string of 0s and 1s")
         return [[io["bos"]]] + [[int(b)] for b in arg.strip()]
     if name == "chains":  # "x5 = x3 + 4" -> (5, 3, 4); "x5 = x3 - 4" -> (5, 3, 104); "x3 = 7" -> (3, LIT, 7); "? x9"
         *st, q = [w.split() for w in arg.replace("\n", ";").split(";") if w.strip()]
@@ -209,6 +211,8 @@ def prompt(name, io, arg):
         k, words, (a, b) = io["kind"], body.split(), map(int, q.split())
         listed = {int(w) for w in words if ">" not in w}
         ids = sorted({int(x) for w in words for x in w.split(">")} | {a, b})
+        if ids[0] < 0 or ids[-1] >= io["unreachable"]:      # a negative id would index the tables from the end
+            raise ValueError(f"graph nodes must be numbers from 0 to {io['unreachable'] - 1}")
         toks = [[k["node"], i, i] for i in ids if i not in listed]
         toks += [[k["edge"]] + [int(x) for x in w.split(">")] if ">" in w else [k["node"], int(w), int(w)] for w in words]
         return toks + [[k["query"], a, b]]
