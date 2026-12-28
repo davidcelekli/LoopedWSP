@@ -194,8 +194,13 @@ def prompt(name, io, arg):
             words = [f"INIT({x},{s})" for x, s in enumerate(init)] + [f"GOAL({x},{s})" for x, s in enumerate(goal)]
         return [[ix[w]] for w in [f"N={n}"] + words + ["SEP"]]
     if name == "maze":  # rows of "# SG" (or one line of side*side); one token (row, column, character) per cell
+        arg = arg.rstrip("\n")
         n = math.isqrt(len(arg)) if "\n" not in arg else len(arg.split("\n"))
         rows = arg.split("\n") if "\n" in arg else [arg[i:i + n] for i in range(0, n * n, n)]
+        if "\n" not in arg and n * n != len(arg):
+            raise ValueError(f"a maze on one line needs side x side characters, got {len(arg)}")
+        if max(map(len, rows)) != n:                       # a few rows may be shorter: editors trim trailing spaces
+            raise ValueError(f"a maze must be square: got {n} rows, the longest with {max(map(len, rows))} characters")
         return [[r, c, io["charset"].index(ch)] for r, row in enumerate(rows) for c, ch in enumerate(row.ljust(n))]
     if name == "parity":  # BOS, then one token per bit
         return [[io["bos"]]] + [[int(b)] for b in arg.strip()]

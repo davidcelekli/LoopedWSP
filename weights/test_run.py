@@ -7,6 +7,17 @@ import numpy as np
 import run
 
 
+class TestMazeInput(unittest.TestCase):
+    def test_square(self):
+        io = run.load("maze")["cfg"]["io"]
+        want = run.prompt("maze", io, "####\n#S  \n# G#\n####")
+        for text in ("####\n#S\n# G#\n####", "####\n#S  \n# G#\n####\n\n", "#####S  # G#####"):
+            self.assertEqual(run.prompt("maze", io, text), want)
+        for text in ("#######\n#S   G#\n#######", "###\n#S#\n# #\n#G#\n###", "#####S  # G#####  "):
+            with self.assertRaises(ValueError, msg=text):
+                run.prompt("maze", io, text)
+
+
 class TestPrefill(unittest.TestCase):
     def test_attention_chunks(self):
         rng = np.random.default_rng(7)
