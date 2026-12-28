@@ -47,3 +47,24 @@ python run.py chains "x3 = 7; x5 = x3 + 4; x9 = x5 - 2; ? x9"
 Each command prints the answer and checks it. `--random n` (maze, graph, parity, chains) makes a random input of
 size n and runs it. A maze file has one row per line, with `#` for walls, spaces for open cells, and `S` and `G`.
 On a laptop, a 30×30 maze takes about 30 seconds and 10 Hanoi disks about a second.
+
+## Use one: account hierarchies
+
+`accounts.py` finds the top parent of every account in a list, such as one exported from a CRM, with the `chains` network.
+A company that owns three others has one owner in sales only if all four are found to belong together.
+
+```
+$ cat accounts.csv
+Acme UK,Acme Europe
+Acme Europe,Acme
+Acme
+Branch,Sold Co
+$ python accounts.py accounts.csv
+Acme UK: Acme
+Acme Europe: Acme
+Acme: Acme
+Branch: no top parent (the parent Sold Co is not in the list)
+check: following the parents gives the same answer for 4 of 4 accounts
+```
+
+It also names parents that form a loop. The network has room for 63 accounts, in chains of any length up to that.
