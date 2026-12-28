@@ -83,3 +83,16 @@ python3 runner/looped.py chess_v16 chess_v16/example_input.txt
 The runner prints the answer. It needs Python 3 and numpy. GraphWalks is scored on the set of nodes in the answer, and its
 transformer writes each node once per 4-character piece of its ID, so every node appears four times. The CLRS-Text and PlanBench examples take seconds on a
 laptop. Sudoku and the mazes run thousands of loops and take minutes; on a GPU, add `--backend torch64`.
+
+## Check an answer
+
+`runner/grade.py` tests an answer of the Sudoku, SATLIB and size-limited maze transformers against its own question:
+
+```
+python3 runner/looped.py satlib satlib/example_input.txt > answer.txt
+python3 runner/grade.py satlib satlib/example_input.txt answer.txt
+```
+
+It prints `right`, `wrong` or `cannot tell`, with the reason. It needs no solution file: a Sudoku grid has to follow the
+rules and keep the given digits, `SAT` has to satisfy every clause, `UNSAT` is tested by a full search, and a maze path has
+to be a shortest one. Maze-Hard accepts only its own shortest path, so this check is a little looser than the scores above.
