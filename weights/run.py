@@ -310,9 +310,9 @@ def maze_check(q, out, n):
     return valid, valid and len(marked) - 1 == dist.get(s), "".join(best) == out
 
 
-def random_input(name, n):
+def random_input(name, n, rng=None):
     """parity: n random bits; chains: a chain of n hops (values kept in 0..99), shuffled; graph: n nodes, ~1.5 n edges."""
-    rng = random.Random()
+    rng = rng or random.Random()
     if name == "maze":  # a random spanning tree over the odd cells, n extra openings, S and G on two open cells
         g, queue = [["#"] * n for _ in range(n)], [(1, 1)]
         g[1][1] = " "
