@@ -18,6 +18,19 @@ class TestPrefill(unittest.TestCase):
             with patch.object(run, "MAX_SCORES", 30):
                 np.testing.assert_allclose(run.attend(q, k, v, causal), expected, atol=1e-13)
 
+    def test_chains_input(self):
+        net = run.load("chains")
+        io = net["cfg"]["io"]
+        for text, want in (("x3 = 7; x5 = x3 + 4; x9 = x5 - 2; ? x9", "9"), ("x0 = 0; x63 = x0 + 99; ? x63", "99")):
+            toks = run.prompt("chains", io, text)
+            self.assertEqual(run.answer("chains", io, run.generate(net, toks)), want)
+            self.assertEqual(run.truth("chains", toks, io), want)
+        for text in ("x3 = 7; x5 = x3 + 104; ? x5",         # the offset table would read + 104 as - 4
+                     "x3 = 7; x5 = x3 * 4; ? x5", "x3 = 100; ? x3", "x64 = 5; ? x64", "x3 = 5; ? x4",
+                     "x3 = 5; x3 = 9; ? x3", "x3 = 5; x4 = 6"):
+            with self.assertRaises(ValueError, msg=text):
+                run.prompt("chains", io, text)
+
     def test_parity(self):
         net = run.load("parity")
         io = net["cfg"]["io"]

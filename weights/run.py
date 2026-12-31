@@ -201,9 +201,23 @@ def prompt(name, io, arg):
         return [[io["bos"]]] + [[int(b)] for b in arg.strip()]
     if name == "chains":  # "x5 = x3 + 4" -> (5, 3, 4); "x5 = x3 - 4" -> (5, 3, 104); "x3 = 7" -> (3, LIT, 7); "? x9"
         *st, q = [w.split() for w in arg.replace("\n", ";").split(";") if w.strip()]
-        v = lambda w: int(w[1:])
-        return ([[v(w[0]), io["lit"], int(w[2])] if len(w) == 3 else [v(w[0]), v(w[2]), 100 * (w[3] == "-") + int(w[4])]
-                 for w in st] + [[io["query"], v(q[1]), 0]])
+        toks, uses = [], []
+        for w in st:
+            m = re.fullmatch(r"x(\d+) = (?:x(\d+) ([+-]) )?(\d+)", " ".join(w))
+            if not m or int(m[1]) >= io["lit"] or int(m[2] or 0) >= io["lit"] or int(m[4]) > 99:
+                raise ValueError(f"cannot read '{' '.join(w)}': write 'x5 = 7' or 'x5 = x3 + 4', with variables x0 to "
+                                 f"x{io['lit'] - 1} and numbers 0 to 99")
+            if m[2]:
+                uses.append(int(m[2]))
+            toks.append([int(m[1]), int(m[2]) if m[2] else io["lit"], 100 * (m[3] == "-") + int(m[4])])
+        m = re.fullmatch(r"\? x(\d+)", " ".join(q))
+        if not m:
+            raise ValueError("the last statement must be a question such as '? x9'")
+        defined = [t[0] for t in toks]
+        for x in uses + [int(m[1])]:
+            if defined.count(x) != 1:
+                raise ValueError(f"x{x} must be assigned exactly once")
+        return toks + [[io["query"], int(m[1]), 0]]
     if name == "graph":  # "u>v" an edge, "v" a node, in token order; nodes never listed get a token first; "? A B"
         body, q = arg.split("?")
         k, words, (a, b) = io["kind"], body.split(), map(int, q.split())
