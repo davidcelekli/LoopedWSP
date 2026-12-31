@@ -64,8 +64,9 @@ The response is returned unchanged: nothing is added before, between or after th
 ## Compute
 
 `flops.py` counts dense operations from the shapes, n and R (a multiply-add counts 2; see its docstring). The runner
-refuses a prompt whose count exceeds `CAP` (5e15 FLOPs per prompt).
+refuses a prompt whose count exceeds `CAP` (5e15 FLOPs per prompt). `--loops R` runs R loops in place of the rule in
+`network.json`.
 
 ```
-python -I runner/looped.py <network_dir> <text_file> [--backend numpy|numpy32|torch32|torch64]
+python -I runner/looped.py <network_dir> <text_file> [--backend numpy|numpy32|torch32|torch64] [--loops R]
 ```
