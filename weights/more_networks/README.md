@@ -83,3 +83,6 @@ python3 runner/looped.py chess_v16 chess_v16/example_input.txt
 The runner prints the answer. It needs Python 3 and numpy. GraphWalks is scored on the set of nodes in the answer, and its
 transformer writes each node once per 4-character piece of its ID, so every node appears four times. The CLRS-Text and PlanBench examples take seconds on a
 laptop. Sudoku and the mazes run thousands of loops and take minutes; on a GPU, add `--backend torch64`.
+
+`clrs_mst_prim` and `maze_size_1k` need float64: with `--backend numpy32` both give a wrong answer on their example
+input. Use `numpy` or `torch64` for them.
