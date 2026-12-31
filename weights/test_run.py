@@ -40,6 +40,17 @@ class TestPrefill(unittest.TestCase):
                 gen = run.generate(net, toks)
             self.assertEqual(run.answer("parity", io, gen), run.truth("parity", toks, io))
 
+    def test_input_symbols(self):
+        parity, graph = (run.load(name)["cfg"]["io"] for name in ("parity", "graph"))
+        self.assertEqual(run.prompt("parity", parity, "01"), [[2], [0], [1]])
+        self.assertEqual(run.prompt("graph", graph, "0>63 ? 0 63")[-1], [2, 0, 63])
+        for bits in ("0120", "013", "0 1"):                 # 2 is the id of the begin token
+            with self.assertRaisesRegex(ValueError, "0s and 1s"):
+                run.prompt("parity", parity, bits)
+        for text in ("0>-1 63>2 ? 0 2", "0>64 ? 0 64", "0>1 ? 0 64"):
+            with self.assertRaisesRegex(ValueError, "from 0 to 63"):
+                run.prompt("graph", graph, text)
+
     def test_cached_decoding(self):
         for name, n in (("checker", 4), ("hanoi", 5)):
             net = run.load(name)
