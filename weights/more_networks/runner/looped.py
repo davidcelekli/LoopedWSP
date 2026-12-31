@@ -125,6 +125,7 @@ def forward_numpy(net, T, R, dt=np.float64):
     for f in range(1, T.shape[1]):
         h += E[f][T[:, f]]
     for _ in range(R):
+        h0 = h
         for L in Ls:
             if L["heads"]:
                 Q, K, V = h @ L["Wq"], h @ L["Wk"], h @ L["Wv"]
@@ -136,6 +137,8 @@ def forward_numpy(net, T, R, dt=np.float64):
                     q0, v0 = q0 + dk, v0 + dv
                 h = h + np.hstack(outs) @ L["Wo"]
             h = h + np.maximum(h @ L["W1"] + L["b1"], 0) @ L["W2"] + L["b2"]
+        if np.array_equal(h, h0):          # the block is a fixed function, so the remaining loops change nothing
+            break
     return (h @ c(net["W_out"]) + c(net["b_out"])).astype(np.float64)
 
 
@@ -160,6 +163,7 @@ def forward_torch(net, T, R, dtype_name):
     pad8 = lambda x: F.pad(x, (0, (-x.shape[-1]) % 8))
     with torch.no_grad():
         for _ in range(R):
+            h0 = h
             for L in Ls:
                 if L["heads"]:
                     Q, K, V = h @ L["Wq"], h @ L["Wk"], h @ L["Wv"]
@@ -188,6 +192,8 @@ def forward_torch(net, T, R, dtype_name):
                         q0, v0 = q0 + dk, v0 + dv
                     h = h + torch.cat(outs, dim=1) @ L["Wo"]
                 h = h + torch.relu(h @ L["W1"] + L["b1"]) @ L["W2"] + L["b2"]
+            if dtype_name == "torch64" and torch.equal(h, h0):          # as in forward_numpy
+                break
         return (h @ t(net["W_out"]) + t(net["b_out"])).double().cpu().numpy()
 
 
