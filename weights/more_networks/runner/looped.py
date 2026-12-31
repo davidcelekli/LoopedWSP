@@ -98,6 +98,31 @@ def tokens(net, tokenize, text):
     return T
 
 
+class Sparse:
+    """The nonzero entries of a matrix W. x @ Sparse(W) sums x[:, row] * value over each column, in chunks of rows."""
+    __array_ufunc__ = None  # makes `ndarray @ Sparse` call __rmatmul__
+
+    def __init__(self, W):
+        i = np.flatnonzero(W)               # in memory order, much faster than np.nonzero(W.T) on a huge matrix
+        r, c = np.divmod(i, W.shape[1])
+        o = np.argsort(c, kind="stable")
+        self.ncol, self.rows, self.vals = W.shape[1], r[o], W.ravel()[i[o]]
+        self.cols, self.starts = np.unique(c[o], return_index=True)
+
+    def __rmatmul__(self, x):
+        out = np.zeros((x.shape[0], self.ncol))
+        if len(self.vals):
+            step = _rows(len(self.vals))
+            for a in range(0, x.shape[0], step):
+                out[a:a + step, self.cols] = np.add.reduceat(x[a:a + step, self.rows] * self.vals, self.starts, axis=1)
+        return out
+
+
+def _shrink(W):
+    """Sparse(W) for a huge matrix that is almost all zeros (chess), where it is much faster; otherwise W."""
+    return Sparse(W) if W.size > 2 ** 24 and np.count_nonzero(W) < W.size / 1000 else W
+
+
 def _attend_np(q, k, v, causal, dk):
     """Exact softmax attention in chunks of query rows, in q's dtype. float64 scales q by 1/sqrt(dk) first, as
     torch64 does; float32 scales the scores, as the fused kernel's scale argument does."""
@@ -121,6 +146,8 @@ def forward_numpy(net, T, R, dt=np.float64):
     c = lambda a: np.asarray(a, dtype=dt)
     E = [c(e) for e in net["emb"]]
     Ls = [{k: (c(v) if isinstance(v, np.ndarray) else v) for k, v in L.items()} for L in net["layers"]]
+    if dt == np.float64:                   # numpy32 keeps the dense products of the GPU path
+        Ls = [{k: (_shrink(v) if getattr(v, "ndim", 0) == 2 else v) for k, v in L.items()} for L in Ls]
     h = E[0][T[:, 0]].copy()
     for f in range(1, T.shape[1]):
         h += E[f][T[:, f]]

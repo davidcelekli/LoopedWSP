@@ -53,7 +53,8 @@ The response is returned unchanged: nothing is added before, between or after th
 ## Backends
 
 - `numpy`: float64, exact softmax (the maximum is subtracted), attention in chunks of query rows sized so that long
-  prompts fit in memory.
+  prompts fit in memory. A weight matrix with more than 2^24 entries, under 0.1% of them nonzero (the chess networks),
+  is multiplied through its nonzero entries only.
 - `numpy32`: the same in float32 throughout. It follows the GPU path (`torch32`) as closely as numpy can, so float32
   problems show up on a machine without a GPU. The fused kernel sums in its own order, so the last bits can still
   differ.
